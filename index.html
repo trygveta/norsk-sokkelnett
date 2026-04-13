@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Norwegian Coastal Grid Planner</title>
+  <link rel="stylesheet" href="https://unpkg.com/cesium@1.120/Build/Cesium/Widgets/widgets.css" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1f2937;
+      --text: #e5e7eb;
+      --accent: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 320px 1fr 360px;
+    }
+    .panel {
+      background: var(--panel);
+      border-right: 1px solid #334155;
+      overflow: auto;
+      padding: 12px;
+    }
+    .panel.right {
+      border-left: 1px solid #334155;
+      border-right: none;
+      background: #0b1220;
+    }
+    h1 { font-size: 1.1rem; margin: 8px 0 12px; }
+    h2 { font-size: 0.95rem; margin: 12px 0 8px; color: #d1d5db; }
+    .hint { color: var(--muted); font-size: 0.85rem; }
+    .palette {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .item {
+      padding: 10px;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      background: var(--panel-2);
+      cursor: grab;
+      user-select: none;
+    }
+    .item small { color: var(--muted); display: block; margin-top: 4px; }
+    .item:active { cursor: grabbing; }
+    .toolbar {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 8px 0;
+    }
+    button, input, select {
+      width: 100%;
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    button { cursor: pointer; }
+    button.primary { background: #166534; border-color: #15803d; }
+    button.warn { background: #78350f; border-color: #b45309; }
+    button.danger { background: #7f1d1d; border-color: #b91c1c; }
+    label { font-size: 0.8rem; color: #cbd5e1; display: block; margin: 6px 0 4px; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #globe { position: relative; }
+    #cesiumContainer { width: 100%; height: 100vh; }
+    .drop-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px dashed #64748b;
+      color: #cbd5e1;
+      border-radius: 8px;
+      padding: 8px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .15s;
+    }
+    .drop-overlay.show { opacity: 1; }
+    .metric {
+      padding: 8px;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #111827;
+      font-size: 0.9rem;
+    }
+    #selectionDetails .card {
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px;
+      margin-top: 6px;
+      background: #111827;
+    }
+    .list { max-height: 180px; overflow: auto; border: 1px solid #334155; border-radius: 8px; padding: 6px; }
+    .list-item { padding: 6px; border-bottom: 1px solid #233144; cursor: pointer; }
+    .list-item:last-child { border-bottom: none; }
+    .active { background: #1e293b; }
+  </style>
+</head>
+<body>
+  <aside class="panel">
+    <h1>Norwegian Coastal Grid Planner</h1>
+    <p class="hint">Drag components onto the Cesium globe, then connect nodes with 700 MW (320 kV) cables.</p>
+
+    <h2>Palette (drag to globe)</h2>
+    <div class="palette">
+      <div class="item" draggable="true" data-type="substation">Substation<small>Hub node</small></div>
+      <div class="item" draggable="true" data-type="onshoreWind">Onshore Wind Park<small>Source node</small></div>
+      <div class="item" draggable="true" data-type="offshoreWind">Offshore Wind Park<small>Source node</small></div>
+      <div class="item" draggable="true" data-type="dcac">Grid Connection (DC-AC)<small>Converter station</small></div>
+      <div class="item" draggable="true" data-type="dataCenter">Data Center<small>Sink node</small></div>
+      <div class="item" draggable="true" data-type="gasCcs">Offshore Gas + CCS<small>Source node</small></div>
+    </div>
+
+    <h2>Connection Tool</h2>
+    <div class="toolbar">
+      <button id="connectModeBtn" class="primary">Start Cable Tool</button>
+      <button id="cancelConnectBtn">Cancel</button>
+    </div>
+    <p class="hint">Click node A then node B to create a cable route. Add up to 3 parallel 700 MW cables per route.</p>
+
+    <h2>Save / Load</h2>
+    <label>Grid name</label>
+    <input id="gridName" placeholder="e.g. NordNett v1" />
+    <div class="toolbar">
+      <button id="downloadBtn">Download JSON</button>
+      <button id="uploadBtn">Upload JSON</button>
+    </div>
+    <input id="fileInput" type="file" accept="application/json" style="display:none" />
+    <button id="resetBtn" class="danger">Clear Grid</button>
+    <p class="hint">Autosave runs every 10 seconds to your browser local storage.</p>
+
+    <h2>Cost Assumptions (editable)</h2>
+    <label>Cable cost (EUR/km per 700 MW circuit)</label>
+    <input id="cableCostPerKm" type="number" value="1500000" />
+    <label>Substation cost (EUR/connection)</label>
+    <input id="substationPerConnection" type="number" value="120000000" />
+    <label>Onshore wind CAPEX (EUR/MW)</label>
+    <input id="onshorePerMw" type="number" value="1400000" />
+    <label>Offshore wind CAPEX (EUR/MW)</label>
+    <input id="offshorePerMw" type="number" value="3200000" />
+    <label>DC-AC CAPEX (EUR/MW)</label>
+    <input id="dcacPerMw" type="number" value="350000" />
+    <label>Data center CAPEX (EUR/MW)</label>
+    <input id="dataCenterPerMw" type="number" value="900000" />
+    <label>Gas + CCS CAPEX (EUR/MW)</label>
+    <input id="gasCcsPerMw" type="number" value="2400000" />
+  </aside>
+
+  <main id="globe">
+    <div id="cesiumContainer"></div>
+    <div id="dropOverlay" class="drop-overlay">Drop component to place it on globe</div>
+  </main>
+
+  <aside class="panel right">
+    <h2>Model Summary</h2>
+    <div id="metrics"></div>
+
+    <h2>Connections</h2>
+    <div id="connectionList" class="list"></div>
+
+    <h2>Selected Item</h2>
+    <div id="selectionDetails" class="hint">Select any node or connection on the globe.</div>
+  </aside>
+
+  <script src="https://unpkg.com/cesium@1.120/Build/Cesium/Cesium.js"></script>
+  <script>
+    const viewer = new Cesium.Viewer("cesiumContainer", {
+      imageryProvider: new Cesium.OpenStreetMapImageryProvider({ url: "https://tile.openstreetmap.org/" }),
+      baseLayerPicker: false,
+      geocoder: false,
+      homeButton: true,
+      sceneModePicker: true,
+      navigationHelpButton: false,
+      timeline: false,
+      animation: false,
+      terrain: undefined,
+    });
+    viewer.scene.globe.enableLighting = true;
+    viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(10.0, 65.0, 2500000) });
+
+    const COLORS = {
+      substation: Cesium.Color.ORANGE,
+      onshoreWind: Cesium.Color.LIME,
+      offshoreWind: Cesium.Color.CYAN,
+      dcac: Cesium.Color.YELLOW,
+      dataCenter: Cesium.Color.MAGENTA,
+      gasCcs: Cesium.Color.RED,
+    };
+
+    const state = {
+      name: "",
+      nodes: [],
+      connections: [],
+      selected: null,
+      connectMode: false,
+      connectFirstNodeId: null,
+      assumptions: {},
+    };
+
+    const id = () => crypto.randomUUID();
+    const byId = (arr, itemId) => arr.find(x => x.id === itemId);
+
+    const els = {
+      gridName: document.getElementById("gridName"),
+      metrics: document.getElementById("metrics"),
+      connectionList: document.getElementById("connectionList"),
+      selectionDetails: document.getElementById("selectionDetails"),
+      dropOverlay: document.getElementById("dropOverlay"),
+      connectModeBtn: document.getElementById("connectModeBtn"),
+      cancelConnectBtn: document.getElementById("cancelConnectBtn"),
+      downloadBtn: document.getElementById("downloadBtn"),
+      uploadBtn: document.getElementById("uploadBtn"),
+      fileInput: document.getElementById("fileInput"),
+      resetBtn: document.getElementById("resetBtn"),
+      cableCostPerKm: document.getElementById("cableCostPerKm"),
+      substationPerConnection: document.getElementById("substationPerConnection"),
+      onshorePerMw: document.getElementById("onshorePerMw"),
+      offshorePerMw: document.getElementById("offshorePerMw"),
+      dcacPerMw: document.getElementById("dcacPerMw"),
+      dataCenterPerMw: document.getElementById("dataCenterPerMw"),
+      gasCcsPerMw: document.getElementById("gasCcsPerMw"),
+    };
+
+    function assumptionValues() {
+      return {
+        cableCostPerKm: Number(els.cableCostPerKm.value) || 0,
+        substationPerConnection: Number(els.substationPerConnection.value) || 0,
+        onshorePerMw: Number(els.onshorePerMw.value) || 0,
+        offshorePerMw: Number(els.offshorePerMw.value) || 0,
+        dcacPerMw: Number(els.dcacPerMw.value) || 0,
+        dataCenterPerMw: Number(els.dataCenterPerMw.value) || 0,
+        gasCcsPerMw: Number(els.gasCcsPerMw.value) || 0,
+      };
+    }
+
+    function pickEarthPosition(screenX, screenY) {
+      const ray = viewer.camera.getPickRay(new Cesium.Cartesian2(screenX, screenY));
+      return viewer.scene.globe.pick(ray, viewer.scene);
+    }
+
+    function typeLabel(type) {
+      return {
+        substation: "Substation",
+        onshoreWind: "Onshore Wind",
+        offshoreWind: "Offshore Wind",
+        dcac: "Grid Connection (DC-AC)",
+        dataCenter: "Data Center",
+        gasCcs: "Offshore Gas + CCS",
+      }[type] || type;
+    }
+
+    function addNode(type, cartesian) {
+      const carto = Cesium.Cartographic.fromCartesian(cartesian);
+      const node = {
+        id: id(),
+        type,
+        name: `${typeLabel(type)} ${state.nodes.filter(n => n.type === type).length + 1}`,
+        lon: Cesium.Math.toDegrees(carto.longitude),
+        lat: Cesium.Math.toDegrees(carto.latitude),
+        capacityMw: type === "offshoreWind" ? 500 : type === "onshoreWind" ? 200 : type === "gasCcs" ? 250 : 100,
+        netDirectionMw: type === "dataCenter" ? -100 : 100,
+        capacityFactor: type.includes("Wind") ? 0.45 : 0.9,
+      };
+      node.entity = viewer.entities.add({
+        id: node.id,
+        position: Cesium.Cartesian3.fromDegrees(node.lon, node.lat),
+        point: { pixelSize: 12, color: COLORS[type], outlineColor: Cesium.Color.BLACK, outlineWidth: 1 },
+        label: {
+          text: node.name,
+          font: "12px sans-serif",
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          outlineWidth: 2,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+        },
+      });
+      state.nodes.push(node);
+      renderAll();
+    }
+
+    function distanceKm(a, b) {
+      const geodesic = new Cesium.EllipsoidGeodesic(
+        Cesium.Cartographic.fromDegrees(a.lon, a.lat),
+        Cesium.Cartographic.fromDegrees(b.lon, b.lat)
+      );
+      return geodesic.surfaceDistance / 1000;
+    }
+
+    function addConnection(fromId, toId) {
+      if (fromId === toId) return;
+      const existing = state.connections.find(c =>
+        (c.fromId === fromId && c.toId === toId) || (c.fromId === toId && c.toId === fromId)
+      );
+      if (existing) {
+        if (existing.parallelCables < 3) {
+          existing.parallelCables += 1;
+        }
+        refreshConnectionEntity(existing);
+        renderAll();
+        return;
+      }
+      const from = byId(state.nodes, fromId);
+      const to = byId(state.nodes, toId);
+      const connection = {
+        id: id(),
+        fromId,
+        toId,
+        parallelCables: 1,
+        cableMwPerCircuit: 700,
+        kv: 320,
+        distanceKm: distanceKm(from, to),
+      };
+      connection.entity = viewer.entities.add({
+        id: connection.id,
+        polyline: {
+          positions: Cesium.Cartesian3.fromDegreesArray([from.lon, from.lat, to.lon, to.lat]),
+          width: 3,
+          material: Cesium.Color.fromCssColorString("#38bdf8"),
+          clampToGround: false,
+        },
+      });
+      state.connections.push(connection);
+      renderAll();
+    }
+
+    function refreshConnectionEntity(connection) {
+      const from = byId(state.nodes, connection.fromId);
+      const to = byId(state.nodes, connection.toId);
+      connection.distanceKm = distanceKm(from, to);
+      if (!connection.entity) return;
+      connection.entity.polyline.positions = Cesium.Cartesian3.fromDegreesArray([from.lon, from.lat, to.lon, to.lat]);
+      connection.entity.polyline.width = 2 + connection.parallelCables * 2;
+      connection.entity.polyline.material = connection.parallelCables === 1
+        ? Cesium.Color.fromCssColorString("#38bdf8")
+        : connection.parallelCables === 2
+        ? Cesium.Color.fromCssColorString("#f59e0b")
+        : Cesium.Color.fromCssColorString("#ef4444");
+    }
+
+    function capexForNode(node, assumptions) {
+      const map = {
+        onshoreWind: assumptions.onshorePerMw,
+        offshoreWind: assumptions.offshorePerMw,
+        dcac: assumptions.dcacPerMw,
+        dataCenter: assumptions.dataCenterPerMw,
+        gasCcs: assumptions.gasCcsPerMw,
+      };
+      return (map[node.type] || 0) * (Number(node.capacityMw) || 0);
+    }
+
+    function recomputeMetrics() {
+      const assumptions = assumptionValues();
+      let cableCapex = 0;
+      let routeCapacity = 0;
+      state.connections.forEach(c => {
+        cableCapex += c.distanceKm * assumptions.cableCostPerKm * c.parallelCables;
+        routeCapacity += c.parallelCables * c.cableMwPerCircuit;
+      });
+
+      let nodeCapex = 0;
+      state.nodes.forEach(n => { nodeCapex += capexForNode(n, assumptions); });
+
+      let substationConnections = 0;
+      state.nodes.filter(n => n.type === "substation").forEach(n => {
+        substationConnections += state.connections.filter(c => c.fromId === n.id || c.toId === n.id).length;
+      });
+      const substationCapex = substationConnections * assumptions.substationPerConnection;
+
+      const totalNet = state.nodes.reduce((s, n) => s + (Number(n.netDirectionMw) || 0), 0);
+      const total = cableCapex + nodeCapex + substationCapex;
+
+      return { cableCapex, nodeCapex, substationCapex, total, routeCapacity, totalNet };
+    }
+
+    function formatEur(v) {
+      return new Intl.NumberFormat("en-US", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(v);
+    }
+
+    function selectItem(item) {
+      state.selected = item;
+      renderSelection();
+      renderConnectionsList();
+    }
+
+    function renderSelection() {
+      const s = state.selected;
+      if (!s) {
+        els.selectionDetails.innerHTML = "<span class='hint'>Select any node or connection on the globe.</span>";
+        return;
+      }
+      if (s.kind === "node") {
+        const n = byId(state.nodes, s.id);
+        els.selectionDetails.innerHTML = `
+          <div class="card">
+            <label>Name</label><input id="selName" value="${n.name}" />
+            <label>Type</label><input value="${typeLabel(n.type)}" disabled />
+            <div class="row2">
+              <div><label>Capacity MW</label><input id="selCap" type="number" value="${n.capacityMw}" /></div>
+              <div><label>Net direction MW</label><input id="selNet" type="number" value="${n.netDirectionMw}" /></div>
+            </div>
+            <label>Capacity factor (0-1)</label><input id="selCf" type="number" step="0.01" min="0" max="1" value="${n.capacityFactor}" />
+            <button id="saveNodeBtn" class="primary">Update Node</button>
+            <button id="deleteNodeBtn" class="danger">Delete Node</button>
+          </div>
+        `;
+        document.getElementById("saveNodeBtn").onclick = () => {
+          n.name = document.getElementById("selName").value.trim() || n.name;
+          n.capacityMw = Number(document.getElementById("selCap").value) || 0;
+          n.netDirectionMw = Number(document.getElementById("selNet").value) || 0;
+          n.capacityFactor = Number(document.getElementById("selCf").value) || 0;
+          n.entity.label.text = n.name;
+          renderAll();
+        };
+        document.getElementById("deleteNodeBtn").onclick = () => {
+          viewer.entities.remove(n.entity);
+          state.connections = state.connections.filter(c => {
+            const drop = c.fromId === n.id || c.toId === n.id;
+            if (drop && c.entity) viewer.entities.remove(c.entity);
+            return !drop;
+          });
+          state.nodes = state.nodes.filter(x => x.id !== n.id);
+          state.selected = null;
+          renderAll();
+        };
+      } else if (s.kind === "connection") {
+        const c = byId(state.connections, s.id);
+        const from = byId(state.nodes, c.fromId);
+        const to = byId(state.nodes, c.toId);
+        els.selectionDetails.innerHTML = `
+          <div class="card">
+            <div><strong>${from.name}</strong> → <strong>${to.name}</strong></div>
+            <div class="hint">~${c.distanceKm.toFixed(1)} km</div>
+            <label>Parallel cables (1-3)</label>
+            <input id="selPar" type="number" min="1" max="3" value="${c.parallelCables}" />
+            <label>Per-cable capacity MW</label>
+            <input id="selCableMw" type="number" value="${c.cableMwPerCircuit}" />
+            <label>Voltage kV</label>
+            <input id="selKv" type="number" value="${c.kv}" />
+            <button id="saveConnBtn" class="primary">Update Connection</button>
+            <button id="deleteConnBtn" class="danger">Delete Connection</button>
+          </div>
+        `;
+        document.getElementById("saveConnBtn").onclick = () => {
+          c.parallelCables = Math.max(1, Math.min(3, Number(document.getElementById("selPar").value) || 1));
+          c.cableMwPerCircuit = Number(document.getElementById("selCableMw").value) || 700;
+          c.kv = Number(document.getElementById("selKv").value) || 320;
+          refreshConnectionEntity(c);
+          renderAll();
+        };
+        document.getElementById("deleteConnBtn").onclick = () => {
+          viewer.entities.remove(c.entity);
+          state.connections = state.connections.filter(x => x.id !== c.id);
+          state.selected = null;
+          renderAll();
+        };
+      }
+    }
+
+    function renderConnectionsList() {
+      els.connectionList.innerHTML = "";
+      state.connections.forEach(c => {
+        const from = byId(state.nodes, c.fromId);
+        const to = byId(state.nodes, c.toId);
+        const div = document.createElement("div");
+        div.className = "list-item" + (state.selected?.kind === "connection" && state.selected?.id === c.id ? " active" : "");
+        div.textContent = `${from?.name || "?"} → ${to?.name || "?"} | ${c.parallelCables}x700 MW | ${c.distanceKm.toFixed(0)} km`;
+        div.onclick = () => selectItem({ kind: "connection", id: c.id });
+        els.connectionList.appendChild(div);
+      });
+      if (!state.connections.length) {
+        els.connectionList.innerHTML = '<div class="hint">No connections yet.</div>';
+      }
+    }
+
+    function renderMetrics() {
+      const m = recomputeMetrics();
+      els.metrics.innerHTML = `
+        <div class="metric"><strong>Total CAPEX:</strong> ${formatEur(m.total)}</div>
+        <div class="metric">Cable CAPEX: ${formatEur(m.cableCapex)}</div>
+        <div class="metric">Node CAPEX: ${formatEur(m.nodeCapex)}</div>
+        <div class="metric">Substation CAPEX: ${formatEur(m.substationCapex)}</div>
+        <div class="metric">Installed route transfer capacity: <strong>${m.routeCapacity.toLocaleString()} MW</strong></div>
+        <div class="metric">Total node net direction: <strong>${m.totalNet.toLocaleString()} MW</strong></div>
+      `;
+    }
+
+    function renderAll() {
+      state.connections.forEach(refreshConnectionEntity);
+      renderMetrics();
+      renderConnectionsList();
+      renderSelection();
+      state.name = els.gridName.value.trim();
+      autosave();
+    }
+
+    function serialize() {
+      return {
+        version: 1,
+        name: els.gridName.value.trim(),
+        assumptions: assumptionValues(),
+        nodes: state.nodes.map(n => ({
+          id: n.id, type: n.type, name: n.name, lon: n.lon, lat: n.lat,
+          capacityMw: n.capacityMw, netDirectionMw: n.netDirectionMw, capacityFactor: n.capacityFactor,
+        })),
+        connections: state.connections.map(c => ({
+          id: c.id, fromId: c.fromId, toId: c.toId, parallelCables: c.parallelCables,
+          cableMwPerCircuit: c.cableMwPerCircuit, kv: c.kv,
+        })),
+      };
+    }
+
+    function hydrate(data) {
+      viewer.entities.removeAll();
+      state.nodes = [];
+      state.connections = [];
+      state.selected = null;
+
+      if (data.assumptions) {
+        Object.entries(data.assumptions).forEach(([k, v]) => {
+          if (els[k]) els[k].value = v;
+        });
+      }
+      els.gridName.value = data.name || "";
+
+      (data.nodes || []).forEach(n => {
+        const node = { ...n };
+        node.entity = viewer.entities.add({
+          id: node.id,
+          position: Cesium.Cartesian3.fromDegrees(node.lon, node.lat),
+          point: { pixelSize: 12, color: COLORS[node.type], outlineColor: Cesium.Color.BLACK, outlineWidth: 1 },
+          label: {
+            text: node.name,
+            font: "12px sans-serif",
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            outlineWidth: 2,
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            pixelOffset: new Cesium.Cartesian2(0, -14),
+          },
+        });
+        state.nodes.push(node);
+      });
+
+      (data.connections || []).forEach(c => {
+        const connection = { ...c };
+        connection.entity = viewer.entities.add({
+          id: connection.id,
+          polyline: {
+            positions: [],
+            width: 3,
+            material: Cesium.Color.fromCssColorString("#38bdf8"),
+          },
+        });
+        state.connections.push(connection);
+        refreshConnectionEntity(connection);
+      });
+      renderAll();
+    }
+
+    function autosave() {
+      localStorage.setItem("norsk-grid-autosave", JSON.stringify(serialize()));
+      localStorage.setItem("norsk-grid-autosave-ts", new Date().toISOString());
+    }
+
+    function loadAutosave() {
+      const raw = localStorage.getItem("norsk-grid-autosave");
+      if (!raw) return;
+      try { hydrate(JSON.parse(raw)); } catch (_) {}
+    }
+
+    document.querySelectorAll(".item").forEach(item => {
+      item.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("componentType", item.dataset.type);
+      });
+    });
+
+    const canvas = viewer.canvas;
+    canvas.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      els.dropOverlay.classList.add("show");
+    });
+    canvas.addEventListener("dragleave", () => els.dropOverlay.classList.remove("show"));
+    canvas.addEventListener("drop", (e) => {
+      e.preventDefault();
+      els.dropOverlay.classList.remove("show");
+      const type = e.dataTransfer.getData("componentType");
+      const p = pickEarthPosition(e.clientX, e.clientY);
+      if (!type || !p) return;
+      addNode(type, p);
+    });
+
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    handler.setInputAction((click) => {
+      const picked = viewer.scene.pick(click.position);
+      if (!picked?.id) {
+        state.connectFirstNodeId = null;
+        state.selected = null;
+        renderAll();
+        return;
+      }
+
+      const entityId = picked.id.id;
+      const node = byId(state.nodes, entityId);
+      const connection = byId(state.connections, entityId);
+
+      if (state.connectMode && node) {
+        if (!state.connectFirstNodeId) {
+          state.connectFirstNodeId = node.id;
+          selectItem({ kind: "node", id: node.id });
+          return;
+        }
+        addConnection(state.connectFirstNodeId, node.id);
+        state.connectFirstNodeId = null;
+        return;
+      }
+
+      if (node) selectItem({ kind: "node", id: node.id });
+      else if (connection) selectItem({ kind: "connection", id: connection.id });
+      else {
+        state.selected = null;
+        renderAll();
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    els.connectModeBtn.onclick = () => {
+      state.connectMode = true;
+      state.connectFirstNodeId = null;
+      els.connectModeBtn.textContent = "Cable Tool Active";
+      els.connectModeBtn.classList.add("warn");
+    };
+    els.cancelConnectBtn.onclick = () => {
+      state.connectMode = false;
+      state.connectFirstNodeId = null;
+      els.connectModeBtn.textContent = "Start Cable Tool";
+      els.connectModeBtn.classList.remove("warn");
+    };
+
+    els.downloadBtn.onclick = () => {
+      const blob = new Blob([JSON.stringify(serialize(), null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      const name = (els.gridName.value.trim() || "grid-model").replace(/[^a-z0-9-_]/gi, "_");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${name}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    els.uploadBtn.onclick = () => els.fileInput.click();
+    els.fileInput.onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const text = await f.text();
+      hydrate(JSON.parse(text));
+      els.fileInput.value = "";
+    };
+
+    els.resetBtn.onclick = () => {
+      if (!confirm("Clear all nodes and connections?")) return;
+      hydrate({ name: "", assumptions: assumptionValues(), nodes: [], connections: [] });
+    };
+
+    ["gridName", "cableCostPerKm", "substationPerConnection", "onshorePerMw", "offshorePerMw", "dcacPerMw", "dataCenterPerMw", "gasCcsPerMw"]
+      .forEach(id => els[id].addEventListener("input", renderAll));
+
+    setInterval(autosave, 10000);
+    loadAutosave();
+    renderAll();
+  </script>
+</body>
+</html>
