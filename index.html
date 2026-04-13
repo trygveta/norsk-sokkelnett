@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Norsk Sokkelnett — Coastal Grid Planner</title>
+  <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    window.CESIUM_BASE_URL = 'https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/';
+  </script>
+</head>
+<body>
+
+  <!-- ── Toolbar ── -->
+  <div id="toolbar">
+    <div class="toolbar-left">
+      <span class="app-title">⚡ Norsk Sokkelnett</span>
+      <input type="text" id="grid-name" value="Untitled Grid" title="Grid name" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="toolbar-center">
+      <div class="mode-buttons">
+        <button id="btn-select" class="mode-btn active" title="Select &amp; move nodes (S)">Select</button>
+        <button id="btn-cable" class="mode-btn" title="Draw cable between two nodes (C)">Cable</button>
+        <button id="btn-delete" class="mode-btn" title="Delete node or cable (D)">Delete</button>
+      </div>
+    </div>
+    <div class="toolbar-right">
+      <button id="btn-save" title="Save grid to JSON file">💾 Save</button>
+      <button id="btn-load" title="Load grid from JSON file">📂 Load</button>
+      <input type="file" id="file-input" accept=".json" style="display:none">
+      <button id="btn-new" title="Start a new empty grid">🗑 New</button>
+      <span id="autosave-indicator" title="Autosave status"></span>
+    </div>
+  </div>
+
+  <!-- ── Main workspace ── -->
+  <div id="main">
+
+    <!-- Left: component palette -->
+    <div id="sidebar">
+      <div class="sidebar-title">Components</div>
+      <!-- populated by ui.js -->
+    </div>
+
+    <!-- Centre: CesiumJS globe -->
+    <div id="cesiumContainer"></div>
+
+    <!-- Right: properties panel -->
+    <div id="properties-panel">
+      <div class="panel-title">Properties</div>
+      <div id="properties-content">
+        <p class="hint">Click a node or cable<br>to view its properties.</p>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Summary bar ── -->
+  <div id="summary-bar">
+    <div class="summary-item">
+      <span class="summary-label">Total CAPEX</span>
+      <span class="summary-value" id="sum-capex">—</span>
+    </div>
+    <div class="summary-sep"></div>
+    <div class="summary-item">
+      <span class="summary-label">Generation (nameplate)</span>
+      <span class="summary-value" id="sum-gen">—</span>
+    </div>
+    <div class="summary-item">
+      <span class="summary-label">Generation (avg CF)</span>
+      <span class="summary-value" id="sum-gen-avg">—</span>
+    </div>
+    <div class="summary-sep"></div>
+    <div class="summary-item">
+      <span class="summary-label">Consumption</span>
+      <span class="summary-value" id="sum-con">—</span>
+    </div>
+    <div class="summary-sep"></div>
+    <div class="summary-item">
+      <span class="summary-label">Balance (avg)</span>
+      <span class="summary-value" id="sum-balance">—</span>
+    </div>
+    <div class="summary-sep"></div>
+    <div class="summary-item">
+      <span class="summary-label">Nodes / Cables</span>
+      <span class="summary-value" id="sum-count">0 / 0</span>
+    </div>
+  </div>
+
+  <!-- Floating hints -->
+  <div id="cable-hint" class="cable-hint hidden">
+    Click a node to start a cable — then click another node to connect. <kbd>Esc</kbd> to cancel.
+  </div>
+  <div id="cable-hint-second" class="cable-hint hidden" style="top:96px">
+    First node selected. Now click the destination node.
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Scripts — order matters -->
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Cesium.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/io.js"></script>
+  <script src="js/main.js"></script>
+
+</body>
+</html>
